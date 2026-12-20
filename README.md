@@ -24,8 +24,8 @@ sudo dpkg -i Ink_<version>_amd64.deb
 
 ### Editing
 
-- CodeMirror 6 editor with syntax highlighting, folding, search, undo, autocomplete, multiple cursors, and intelligent Markdown continuation
-- Edit, Split, and Preview modes, with synced scrolling and a draggable divider between the editor and preview in Split mode
+- CodeMirror 6 editor with syntax highlighting, collapsible headings, search, undo, autocomplete, multiple cursors, and intelligent Markdown continuation
+- Edit, Split, and Preview modes, with headings lined up row by row, synced scrolling, and a draggable divider between the editor and preview in Split mode
 - Multi-document tabs and resizable editor groups with exclusive per-pane tabs and independent Edit/Preview controls
 - Command Palette with `Ctrl+\`` / `Cmd+\``
 - Right-click menu with Cut, Copy, Paste, Select All, and screenshots

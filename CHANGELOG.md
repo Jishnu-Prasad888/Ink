@@ -2,6 +2,13 @@
 
 All notable changes to Ink are documented in this file.
 
+## 1.6.0 - 2026-12-20
+
+### Editing
+
+- Collapse and expand heading sections with arrows in the editor and preview. Both panes share the same folds, which are remembered per tab.
+- Line up headings in the editor and preview on the same row in Split view, and scroll both panes together.
+
 ## 1.5.0 - 2026-11-26
 
 ### Screenshots
