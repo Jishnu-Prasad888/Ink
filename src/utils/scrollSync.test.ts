@@ -1,42 +1,68 @@
 import { describe, expect, it } from "vitest";
-import { lineToPreviewTop, normalizeAnchors, previewTopToLine } from "./scrollSync";
+import { alignRows, mapScroll, normalizeAnchors } from "./scrollSync";
 
 const anchors = [
-  { line: 0, top: 0 },
-  { line: 10, top: 200 },
-  { line: 20, top: 600 },
+  { editor: 100, preview: 200 },
+  { editor: 300, preview: 300 },
 ];
+const end = { editor: 500, preview: 900 };
 
-describe("scroll sync mapping", () => {
-  it("interpolates between anchors in both directions", () => {
-    expect(lineToPreviewTop(anchors, 5, 30, 1000)).toBe(100);
-    expect(lineToPreviewTop(anchors, 15, 30, 1000)).toBe(400);
-    expect(previewTopToLine(anchors, 400, 30, 1000)).toBe(15);
-  });
-
-  it("maps past the last anchor toward the end of the document", () => {
-    expect(lineToPreviewTop(anchors, 25, 30, 1000)).toBe(800);
-    expect(previewTopToLine(anchors, 800, 30, 1000)).toBe(25);
-    expect(lineToPreviewTop(anchors, 40, 30, 1000)).toBe(1000);
-  });
-
-  it("maps before the first anchor from the top of the document", () => {
-    expect(lineToPreviewTop([{ line: 4, top: 80 }], 2, 10, 500)).toBe(40);
-  });
-
-  it("drops anchors that would go backwards", () => {
+describe("scroll mapping", () => {
+  it("drops anchors that do not advance in both panes", () => {
     expect(
       normalizeAnchors([
-        { line: 0, top: 0 },
-        { line: 2, top: 50 },
-        { line: 1, top: 60 },
-        { line: 3, top: 40 },
-        { line: 4, top: 90 },
+        { editor: 10, preview: 10 },
+        { editor: 20, preview: 10 },
+        { editor: 5, preview: 40 },
+        { editor: 30, preview: 50 },
       ]),
     ).toEqual([
-      { line: 0, top: 0 },
-      { line: 2, top: 50 },
-      { line: 4, top: 90 },
+      { editor: 10, preview: 10 },
+      { editor: 30, preview: 50 },
+    ]);
+  });
+
+  it("interpolates between anchors and pins both ends", () => {
+    expect(mapScroll(anchors, 0, "editor", end)).toBe(0);
+    expect(mapScroll(anchors, 50, "editor", end)).toBe(100);
+    expect(mapScroll(anchors, 200, "editor", end)).toBe(250);
+    expect(mapScroll(anchors, 400, "editor", end)).toBe(600);
+    expect(mapScroll(anchors, 9999, "editor", end)).toBe(900);
+    expect(mapScroll([], 250, "editor", end)).toBe(450);
+  });
+
+  it("round-trips", () => {
+    for (const offset of [20, 150, 299, 420]) {
+      const preview = mapScroll(anchors, offset, "editor", end);
+      expect(mapScroll(anchors, preview, "preview", end)).toBeCloseTo(offset);
+    }
+  });
+});
+
+describe("row alignment", () => {
+  it("pads whichever pane's section is shorter", () => {
+    const rows = [
+      { editor: 20, preview: 50 },
+      { editor: 220, preview: 150 },
+    ];
+    const pads = alignRows(rows, 200);
+    expect(pads).toEqual([
+      { aligned: true, editor: 30, preview: 0 },
+      { aligned: true, editor: 0, preview: 100 },
+    ]);
+  });
+
+  it("leaves very uneven sections alone without affecting later ones", () => {
+    const pads = alignRows(
+      [
+        { editor: 100, preview: 700 },
+        { editor: 200, preview: 810 },
+      ],
+      200,
+    );
+    expect(pads).toEqual([
+      { aligned: false, editor: 0, preview: 0 },
+      { aligned: true, editor: 10, preview: 0 },
     ]);
   });
 });

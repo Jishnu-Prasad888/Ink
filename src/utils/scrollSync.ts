@@ -1,75 +1,62 @@
-// Maps between editor source lines and preview pixel offsets using the
-// `data-source-line` anchors that the markdown renderer emits.
+// Maps between editor and preview scroll offsets using blocks that appear in
+// both panes, and works out the spacing that puts matching headings on one row.
 
+/** The same block's offset within each pane's scroll content, in px. */
 export interface ScrollAnchor {
-  /** 0-based source line where the block starts. */
-  line: number;
-  /** Offset of the block's top edge within the preview's scroll content, in px. */
-  top: number;
+  editor: number;
+  preview: number;
 }
 
 /**
- * Keeps anchors strictly increasing in both line and top so interpolation is
- * well defined. Anchors arrive in document order; out-of-order or zero-height
- * ones (e.g. hidden elements) are dropped.
+ * Keeps anchors strictly increasing in both panes so interpolation is well
+ * defined. Anchors arrive in document order; out-of-order or zero-height ones
+ * are dropped.
  */
 export const normalizeAnchors = (anchors: ScrollAnchor[]): ScrollAnchor[] => {
   const result: ScrollAnchor[] = [];
   for (const anchor of anchors) {
-    const last = result[result.length - 1];
-    if (!last || (anchor.line > last.line && anchor.top > last.top)) result.push(anchor);
+    const last = result[result.length - 1] ?? { editor: 0, preview: 0 };
+    if (anchor.editor > last.editor && anchor.preview > last.preview) result.push(anchor);
   }
   return result;
 };
 
-/**
- * Builds the full interpolation table: a virtual anchor at the very top and
- * one at the very bottom so positions before the first block and after the
- * last block still map smoothly.
- */
-const withBounds = (anchors: ScrollAnchor[], totalLines: number, maxTop: number) => {
-  const table: ScrollAnchor[] = [{ line: 0, top: 0 }];
-  for (const anchor of anchors) {
-    const last = table[table.length - 1];
-    if (anchor.line > last.line && anchor.top > last.top) table.push(anchor);
-    else if (anchor.line === 0) table[0] = { line: 0, top: Math.min(anchor.top, 0) };
-  }
-  const last = table[table.length - 1];
-  if (totalLines > last.line && maxTop > last.top) table.push({ line: totalLines, top: maxTop });
-  return table;
-};
-
-const interpolate = (
-  table: ScrollAnchor[],
+/** Converts an offset in one pane to the other, pinning both ends of the document. */
+export const mapScroll = (
+  anchors: ScrollAnchor[],
   value: number,
   from: keyof ScrollAnchor,
-  to: keyof ScrollAnchor,
+  end: ScrollAnchor,
 ) => {
-  if (table.length === 0) return 0;
-  if (value <= table[0][from]) return table[0][to];
-  for (let i = 1; i < table.length; i++) {
-    const a = table[i - 1];
-    const b = table[i];
-    if (value < b[from]) {
-      const ratio = (value - a[from]) / (b[from] - a[from]);
-      return a[to] + (b[to] - a[to]) * ratio;
+  const to = from === "editor" ? "preview" : "editor";
+  const table = normalizeAnchors([...anchors, end]);
+  let previous: ScrollAnchor = { editor: 0, preview: 0 };
+  if (value <= 0) return 0;
+  for (const anchor of table) {
+    if (value < anchor[from]) {
+      const ratio = (value - previous[from]) / (anchor[from] - previous[from]);
+      return previous[to] + (anchor[to] - previous[to]) * ratio;
     }
+    previous = anchor;
   }
-  return table[table.length - 1][to];
+  return previous[to];
 };
 
-/** Fractional source line → preview scroll offset. */
-export const lineToPreviewTop = (
-  anchors: ScrollAnchor[],
-  line: number,
-  totalLines: number,
-  maxTop: number,
-) => interpolate(withBounds(anchors, totalLines, maxTop), line, "line", "top");
-
-/** Preview scroll offset → fractional source line. */
-export const previewTopToLine = (
-  anchors: ScrollAnchor[],
-  top: number,
-  totalLines: number,
-  maxTop: number,
-) => interpolate(withBounds(anchors, totalLines, maxTop), top, "top", "line");
+/**
+ * Space to add above each row so it sits level in both panes, given the rows'
+ * unpadded offsets. Sections whose heights differ by more than `limit` (a tall
+ * diagram, say) are left alone rather than opening a huge gap.
+ */
+export const alignRows = (rows: ScrollAnchor[], limit: number) => {
+  let previous: ScrollAnchor = { editor: 0, preview: 0 };
+  return rows.map((row) => {
+    const difference = Math.round(row.preview - previous.preview - (row.editor - previous.editor));
+    previous = row;
+    const aligned = Math.abs(difference) <= limit;
+    return {
+      aligned,
+      editor: aligned ? Math.max(difference, 0) : 0,
+      preview: aligned ? Math.max(-difference, 0) : 0,
+    };
+  });
+};

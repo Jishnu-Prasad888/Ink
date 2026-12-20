@@ -1,11 +1,16 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { renderMarkdown, renderMermaidDiagrams } from "../utils/markdown";
 import { Tab, useTabStore } from "../store/tabStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { applyHeadingFolds, FOLD_TOGGLE_CLASS, foldsHiding } from "../utils/headingFolds";
 import { ZOOM_TAB_ATTR } from "../utils/wheelZoom";
 
 const RENDER_DEBOUNCE_MS = 120;
+const NO_FOLDS: string[] = [];
+
+const storedFolds = (tabId: string) =>
+  useTabStore.getState().tabs.find((tab) => tab.id === tabId)?.foldedHeadings ?? NO_FOLDS;
 
 interface MarkdownPreviewProps {
   tab: Tab;
@@ -24,7 +29,12 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
   onWidthModeChange,
   showWidthToggle = true,
 }) => {
-  const [html, setHtml] = useState("");
+  const [rendered, setRendered] = useState({ html: "", content: "" });
+  const { html } = rendered;
+  // React resets innerHTML whenever this object changes, which would discard the
+  // fold arrows and drawn diagrams on every unrelated re-render.
+  const markup = useMemo(() => ({ __html: html }), [html]);
+  const foldedHeadings = tab.foldedHeadings ?? NO_FOLDS;
   const [localWidthMode, setLocalWidthMode] = useState<"readable" | "full">("readable");
   const resolvedWidthMode = widthMode ?? localWidthMode;
   const isFullWidth = resolvedWidthMode === "full";
@@ -44,10 +54,11 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
   useEffect(() => {
     let cancelled = false;
     const render = async () => {
-      const rendered = await renderMarkdown(tab.content || "");
+      const content = tab.content || "";
+      const nextHtml = await renderMarkdown(content);
       if (!cancelled) {
         hasRendered.current = true;
-        setHtml(rendered);
+        setRendered({ html: nextHtml, content });
       }
     };
     if (!hasRendered.current) {
@@ -62,6 +73,30 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
       window.clearTimeout(timer);
     };
   }, [tab.content]);
+
+  const decorated = useRef<typeof rendered | null>(null);
+  useLayoutEffect(() => {
+    if (!previewRef.current) return;
+    // While a heading is being typed its key is ahead of the rendered HTML; keep
+    // the current folds until the new HTML arrives instead of flashing it open.
+    const isStale = rendered.content !== (tab.content || "");
+    if (isStale && decorated.current === rendered) return;
+    decorated.current = rendered;
+    applyHeadingFolds(previewRef.current, rendered.content, foldedHeadings);
+  }, [rendered, foldedHeadings, tab.content]);
+
+  /** Opens any folded sections around `target` so it can be scrolled to. */
+  const reveal = useCallback(
+    (target: Element) => {
+      const preview = previewRef.current;
+      const hiding = preview ? foldsHiding(preview, target) : [];
+      if (!preview || !decorated.current || hiding.length === 0) return;
+      const remaining = storedFolds(tab.id).filter((key) => !hiding.includes(key));
+      applyHeadingFolds(preview, decorated.current.content, remaining);
+      updateTab(tab.id, { foldedHeadings: remaining });
+    },
+    [tab.id, updateTab],
+  );
 
   useEffect(() => {
     if (!previewRef.current) return;
@@ -82,7 +117,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [html, theme]);
+  }, [html, theme, foldedHeadings]);
 
   // One delegated listener for task checkboxes instead of one per checkbox per render.
   useEffect(() => {
@@ -130,6 +165,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
       const idx = node.textContent?.toLowerCase().indexOf(searchQuery.toLowerCase()) ?? -1;
 
       if (idx !== -1) {
+        if (node.parentElement) reveal(node.parentElement);
         const range = document.createRange();
         range.setStart(node, idx);
         range.setEnd(node, Math.min(idx + searchQuery.length, node.textContent?.length ?? idx));
@@ -143,13 +179,25 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
         break;
       }
     }
-  }, [searchQuery, html]);
+  }, [searchQuery, html, reveal]);
 
   useEffect(() => {
     if (!previewRef.current) return;
 
     const preview = previewRef.current;
     const handleClick = (event: MouseEvent) => {
+      const toggle = (event.target as Element).closest<HTMLElement>(`.${FOLD_TOGGLE_CLASS}`);
+      const foldKey = toggle?.dataset.foldKey;
+      if (foldKey !== undefined) {
+        const folds = storedFolds(tab.id);
+        updateTab(tab.id, {
+          foldedHeadings: folds.includes(foldKey)
+            ? folds.filter((key) => key !== foldKey)
+            : [...folds, foldKey],
+        });
+        return;
+      }
+
       const link = (event.target as Element).closest<HTMLAnchorElement>("a");
       if (!link || !preview.contains(link)) return;
 
@@ -159,6 +207,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
       if (href.startsWith("#")) {
         event.preventDefault();
         const target = preview.querySelector<HTMLElement>(`#${CSS.escape(href.slice(1))}`);
+        if (target) reveal(target);
         target?.scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       }
@@ -175,7 +224,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
 
     preview.addEventListener("click", handleClick);
     return () => preview.removeEventListener("click", handleClick);
-  }, []);
+  }, [reveal, tab.id, updateTab]);
 
   return (
     <div className="preview-container">
@@ -204,7 +253,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({
             "--document-zoom": tab.documentZoom ?? 1,
           } as React.CSSProperties
         }
-        dangerouslySetInnerHTML={{ __html: html }}
+        dangerouslySetInnerHTML={markup}
       />
     </div>
   );

@@ -726,6 +726,100 @@ textarea,
   user-select: text;
 }
 
+/* Fold arrows, shared by the editor gutter and preview headings */
+.fold-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s ease-out;
+}
+
+.fold-chevron.is-folded,
+.heading-fold-toggle[aria-expanded="false"] .fold-chevron {
+  transform: rotate(-90deg);
+}
+
+.edit-mode .cm-foldGutter .cm-gutterElement {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.edit-mode .cm-foldGutter .fold-chevron {
+  height: 1.65em;
+  opacity: 0.6;
+}
+
+.edit-mode .cm-foldGutter .fold-chevron:hover {
+  color: var(--text-primary);
+  opacity: 1;
+}
+
+.edit-mode .cm-foldGutter .fold-chevron.is-folded {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.markdown-preview .fold-hidden {
+  display: none !important;
+}
+
+.markdown-preview > :is(h1, h2, h3, h4, h5, h6) {
+  position: relative;
+  /* Levels the heading with its source line in Split view (see useScrollSync) */
+  border-top: var(--row-spacer, 0) solid transparent;
+}
+
+.heading-fold-toggle {
+  position: absolute;
+  top: 0;
+  left: -24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 1.28em;
+  padding: 0;
+  color: var(--text-muted);
+  font: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.heading-fold-toggle:hover {
+  color: var(--text-primary);
+}
+
+:is(h1, h2, h3, h4, h5, h6):hover > .heading-fold-toggle,
+.heading-fold-toggle:focus-visible,
+.heading-fold-toggle[aria-expanded="false"] {
+  opacity: 1;
+}
+
+.heading-fold-toggle[aria-expanded="false"] {
+  color: var(--accent);
+}
+
+.heading-fold-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+@media (hover: none) {
+  .heading-fold-toggle {
+    opacity: 1;
+  }
+}
+
 .markdown-preview h1 {
   font-size: 1.9em;
   margin-top: 0.4em;
@@ -935,7 +1029,7 @@ textarea,
 }
 
 .markdown-preview--split {
-  padding: 24px 28px 48px;
+  padding: 24px 28px calc(48px + var(--row-spacer, 0px));
 }
 
 .preview-toolbar {

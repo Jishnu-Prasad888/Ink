@@ -109,6 +109,8 @@ md.use(markdownItTexmath, {
 // Tag block elements with their 0-based source line so the editor and the
 // preview can keep their scroll positions in sync.
 export const SOURCE_LINE_ATTR = "data-source-line";
+/** Marks preview blocks hidden inside a folded heading section. */
+export const FOLD_HIDDEN_CLASS = "fold-hidden";
 md.core.ruler.push("source_line", (state) => {
   for (const token of state.tokens) {
     if (token.map && token.level === 0 && token.nesting !== -1) {
@@ -148,10 +150,13 @@ export const renderMarkdown = async (content: string): Promise<string> => {
 /**
  * Renders every Mermaid block under `root`. Safe to call repeatedly: blocks
  * already drawn with the current theme are skipped, and blocks drawn with a
- * different theme are redrawn from their saved source.
+ * different theme are redrawn from their saved source. Blocks in folded sections
+ * are skipped because Mermaid can't measure hidden text; call again on unfold.
  */
 export const renderMermaidDiagrams = async (root: ParentNode) => {
-  const elements = Array.from(root.querySelectorAll<HTMLElement>(".mermaid"));
+  const elements = Array.from(root.querySelectorAll<HTMLElement>(".mermaid")).filter(
+    (element) => !element.closest(`.${FOLD_HIDDEN_CLASS}`),
+  );
   if (import.meta.env.DEV) console.log(`[renderMermaid] Found ${elements.length} mermaid elements`);
   if (elements.length === 0) return;
 

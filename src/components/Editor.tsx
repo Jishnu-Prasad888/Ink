@@ -1,12 +1,15 @@
 import React, { useEffect, useRef } from "react";
-import CodeMirror, { type ReactCodeMirrorRef } from "@uiw/react-codemirror";
+import CodeMirror, { ExternalChange, type ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
-import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorView } from "@codemirror/view";
+import { foldedRanges, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { Tab, useTabStore } from "../store/tabStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { editorKeymapExtensions } from "./editorExtensions";
+import { applyFoldedHeadings, foldArrowGutter, foldedHeadingKeys } from "./headingFoldExtension";
+import { rowAlignment } from "./rowAlignment";
+import { sameFolds } from "../utils/headingFolds";
 import { ZOOM_TAB_ATTR } from "../utils/wheelZoom";
 
 interface EditorProps {
@@ -129,6 +132,11 @@ const customTheme = EditorView.theme({
   },
 });
 
+const NO_FOLDS: string[] = [];
+
+const storedFolds = (tabId: string) =>
+  useTabStore.getState().tabs.find((tab) => tab.id === tabId)?.foldedHeadings ?? NO_FOLDS;
+
 export const Editor: React.FC<EditorProps> = ({ tab, searchQuery = "" }) => {
   const saveTabContent = useTabStore((state) => state.saveTabContent);
   const updateTab = useTabStore((state) => state.updateTab);
@@ -166,10 +174,30 @@ export const Editor: React.FC<EditorProps> = ({ tab, searchQuery = "" }) => {
         scrollIntoView: initialScrollPosition.current === undefined,
       });
     }
+    applyFoldedHeadings(view, storedFolds(tab.id));
     if (initialScrollPosition.current !== undefined) {
       view.scrollDOM.scrollTop = initialScrollPosition.current;
     }
   };
+
+  // Folds are shared with the preview through the tab, in both directions.
+  const syncFolds = (update: ViewUpdate) => {
+    if (update.transactions.some((transaction) => transaction.annotation(ExternalChange))) {
+      // The whole document was replaced (e.g. a task ticked in the preview), dropping all folds.
+      applyFoldedHeadings(update.view, storedFolds(tab.id));
+      return;
+    }
+    if (!update.docChanged && foldedRanges(update.startState) === foldedRanges(update.state)) {
+      return;
+    }
+    const foldedHeadings = foldedHeadingKeys(update.state);
+    if (!sameFolds(foldedHeadings, storedFolds(tab.id))) updateTab(tab.id, { foldedHeadings });
+  };
+
+  useEffect(() => {
+    const view = editorRef.current?.view;
+    if (view) applyFoldedHeadings(view, storedFolds(tab.id));
+  }, [tab.id, tab.foldedHeadings]);
 
   useEffect(() => {
     const view = editorRef.current?.view;
@@ -227,6 +255,7 @@ export const Editor: React.FC<EditorProps> = ({ tab, searchQuery = "" }) => {
           updateTab(tab.id, { cursorPosition: view.state.selection.main.head });
         }}
         onUpdate={(update) => {
+          syncFolds(update);
           if (update.selectionSet) {
             persistCursor(update.state.selection.main.head);
           }
@@ -237,13 +266,15 @@ export const Editor: React.FC<EditorProps> = ({ tab, searchQuery = "" }) => {
           syntaxHighlighting(markdownHighlightStyle),
           ...editorKeymapExtensions(shortcuts),
           EditorView.lineWrapping,
+          foldArrowGutter,
+          rowAlignment,
         ]}
         style={{ flex: 1, minHeight: 0, overflow: "hidden" }}
         basicSetup={{
           lineNumbers: true,
           highlightActiveLineGutter: true,
           highlightActiveLine: false,
-          foldGutter: true,
+          foldGutter: false,
           dropCursor: true,
           allowMultipleSelections: true,
           indentOnInput: true,

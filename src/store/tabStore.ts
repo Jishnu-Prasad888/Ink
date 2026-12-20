@@ -53,6 +53,7 @@ export interface Tab {
   scrollPosition?: number;
   previewScrollPosition?: number;
   documentZoom?: number;
+  foldedHeadings?: string[]; // keys from createHeadingKeyer
   pdfPage?: number;
   pdfZoom?: number;
   pdfRotation?: 0 | 90 | 180 | 270;
